@@ -2,30 +2,35 @@ import java.awt.*;
 
 public class Bullet {
 
-    int x, y;
-    int speed = 8;
-    int size = 8;
+    double x, y;
+    double dx, dy;
+    int size = 6;
+    double speed = 8;
 
-    public Bullet(int x, int y) {
-        this.x = x;
-        this.y = y;
+    public Bullet(int startX, int startY, int targetX, int targetY) {
+        x = startX;
+        y = startY;
+
+        double angle = Math.atan2(targetY - startY, targetX - startX);
+        dx = Math.cos(angle) * speed;
+        dy = Math.sin(angle) * speed;
     }
 
     public void update() {
-        y -= speed; // летит вверх
+        x += dx;
+        y += dy;
+    }
+
+    public boolean isOffScreen() {
+        return x < -10 || x > 900 || y < -10 || y > 700;
+    }
+
+    public Rectangle getBounds() {
+        return new Rectangle((int)x, (int)y, size, size);
     }
 
     public void draw(Graphics g) {
         g.setColor(Color.YELLOW);
-        g.fillOval(x, y, size, size);
-    }
-
-    public Rectangle getBounds() {
-        return new Rectangle(x, y, size, size);
-    }
-
-    public boolean isOffScreen() {
-        return y < 0;
+        g.fillOval((int)x, (int)y, size, size);
     }
 }
-
