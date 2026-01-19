@@ -12,7 +12,7 @@ import java.util.Random;
 
 public class GamePanel extends JPanel implements Runnable, KeyListener {
 
-    // ===== ИГРОВОЙ ПОТОК =====
+    // ===== ПОТОК =====
     private Thread gameThread;
     private boolean running = false;
 
@@ -31,16 +31,22 @@ public class GamePanel extends JPanel implements Runnable, KeyListener {
     private Random random = new Random();
     private int spawnTimer = 0;
 
+    // ===== АВТОСТРЕЛЬБА =====
+    private int shootTimer = 0;
+    private final int SHOOT_DELAY = 65; // ~1 выстрел/сек
+
+    // ===== ОЧКИ =====
+    private int score = 0;
+
     // ===== КОНСТРУКТОР =====
     public GamePanel() {
-        this.setPreferredSize(new Dimension(800, 600));
-        this.setFocusable(true);
-        this.setBackground(Color.BLACK);
-        this.addKeyListener(this);
+        setPreferredSize(new Dimension(800, 600));
+        setFocusable(true);
+        setBackground(Color.BLACK);
+        addKeyListener(this);
 
-        player = new Player(380, 500);
+        player = new Player(380, 280);
 
-        // Загрузка фона
         try {
             background = ImageIO.read(
                     Objects.requireNonNull(getClass().getResource("/resources/background.png"))
@@ -50,7 +56,7 @@ public class GamePanel extends JPanel implements Runnable, KeyListener {
         }
     }
 
-    // ===== ЗАПУСК ИГРЫ =====
+    // ===== ЗАПУСК =====
     public void startGame() {
         running = true;
         gameThread = new Thread(this);
@@ -72,38 +78,45 @@ public class GamePanel extends JPanel implements Runnable, KeyListener {
         }
     }
 
-    // ===== ОСНОВНАЯ ЛОГИКА =====
+    // ===== ЛОГИКА =====
     private void update() {
+
         // --- Игрок ---
         player.update(up, down, left, right, getWidth(), getHeight());
 
         // --- Спавн врагов ---
         spawnTimer++;
 
-        if (spawnTimer > 60) { // раз в секунду
+        if (spawnTimer >= 60) {
             spawnEnemy();
             spawnTimer = 0;
         }
 
         // --- Обновление врагов ---
         Iterator<Enemy> enemyIterator = enemies.iterator();
-
         while (enemyIterator.hasNext()) {
             Enemy enemy = enemyIterator.next();
             enemy.update(player);
 
-            // Столкновение с игроком
             if (player.getBounds().intersects(enemy.getBounds())) {
                 running = false;
-                JOptionPane.showMessageDialog(this, "Game Over!");
+                JOptionPane.showMessageDialog(this,
+                        "Game Over\nScore: " + score);
 
                 return;
             }
         }
 
-        // --- Обновление пуль ---
-        Iterator<Bullet> bulletIterator = bullets.iterator();
+        // --- Автострельба ---
+        shootTimer++;
 
+        if (shootTimer >= SHOOT_DELAY) {
+            shootAtNearestEnemy();
+            shootTimer = 0;
+        }
+
+        // --- Пули ---
+        Iterator<Bullet> bulletIterator = bullets.iterator();
         while (bulletIterator.hasNext()) {
             Bullet bullet = bulletIterator.next();
             bullet.update();
@@ -114,15 +127,15 @@ public class GamePanel extends JPanel implements Runnable, KeyListener {
                 continue;
             }
 
-            // Проверка попаданий
             Iterator<Enemy> eIt = enemies.iterator();
 
             while (eIt.hasNext()) {
                 Enemy enemy = eIt.next();
+
                 if (bullet.getBounds().intersects(enemy.getBounds())) {
                     eIt.remove();
                     bulletIterator.remove();
-                    score++; // +10 очков за врага
+                    score++;
 
                     break;
                 }
@@ -130,12 +143,69 @@ public class GamePanel extends JPanel implements Runnable, KeyListener {
         }
     }
 
-    // ===== СПАВН ВРАГОВ =====
+    // ===== СПАВН ВРАГА С ЛЮБОЙ СТОРОНЫ =====
     private void spawnEnemy() {
-        int x = random.nextInt(getWidth() - 30);
-        int y = -30; // сверху экрана
+        int side = random.nextInt(4);
+        int x = 0, y = 0;
+
+        switch (side) {
+            case 0 -> { // сверху
+                x = random.nextInt(getWidth() - 30);
+                y = -30;
+            }
+            case 1 -> { // снизу
+                x = random.nextInt(getWidth() - 30);
+                y = getHeight() + 30;
+            }
+            case 2 -> { // слева
+                x = -30;
+                y = random.nextInt(getHeight() - 30);
+            }
+            case 3 -> { // справа
+                x = getWidth() + 30;
+                y = random.nextInt(getHeight() - 30);
+            }
+        }
 
         enemies.add(new Enemy(x, y));
+    }
+
+    // ===== БЛИЖАЙШИЙ ВРАГ =====
+    private Enemy getNearestEnemy() {
+        Enemy nearest = null;
+        double minDist = Double.MAX_VALUE;
+
+        for (Enemy enemy : enemies) {
+            double dx = enemy.x - player.x;
+            double dy = enemy.y - player.y;
+            double dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist < minDist) {
+                minDist = dist;
+                nearest = enemy;
+            }
+        }
+
+        return nearest;
+    }
+
+    // ===== СТРЕЛЬБА =====
+    private void shootAtNearestEnemy() {
+        if (enemies.isEmpty()) {
+            return;
+        }
+
+        Enemy target = getNearestEnemy();
+        if (target == null) {
+            return;
+        }
+
+        bullets.add(new Bullet(
+                player.x + 20,
+                player.y + 20,
+                target.x + 15,
+                target.y + 15
+        ));
     }
 
     // ===== ОТРИСОВКА =====
@@ -143,20 +213,17 @@ public class GamePanel extends JPanel implements Runnable, KeyListener {
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
 
-        // Фон
         if (background != null) {
-            g.drawImage(background, 0, 0, getWidth(), getHeight(), null);
+            g.drawImage(background, 0, 0,
+                    getWidth(), getHeight(), null);
         }
 
-        // Игрок
         player.draw(g);
 
-        // Враги
         for (Enemy enemy : enemies) {
             enemy.draw(g);
         }
 
-        // Пули
         for (Bullet bullet : bullets) {
             bullet.draw(g);
         }
@@ -167,9 +234,6 @@ public class GamePanel extends JPanel implements Runnable, KeyListener {
         g.drawString("Score: " + score, 10, 25);
     }
 
-    // ===== ОЧКИ =====
-    private int score = 0;
-
     // ===== КЛАВИАТУРА =====
     @Override
     public void keyPressed(KeyEvent e) {
@@ -178,12 +242,6 @@ public class GamePanel extends JPanel implements Runnable, KeyListener {
             case KeyEvent.VK_S -> down = true;
             case KeyEvent.VK_A -> left = true;
             case KeyEvent.VK_D -> right = true;
-            case KeyEvent.VK_SPACE -> {
-                bullets.add(new Bullet(
-                        player.x + player.size / 2,
-                        player.y
-                ));
-            }
         }
     }
 
@@ -198,7 +256,5 @@ public class GamePanel extends JPanel implements Runnable, KeyListener {
     }
 
     @Override
-    public void keyTyped(KeyEvent e) {
-        // не используется
-    }
+    public void keyTyped(KeyEvent e) {}
 }
